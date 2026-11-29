@@ -91,10 +91,13 @@ export const simplifyRoutePoints = (points: RoutePoint[]): RoutePoint[] => {
       simplified.push(current)
       continue
     }
-    const cross =
-      (current.x - previous.x) * (next.y - current.y) -
-      (current.y - previous.y) * (next.x - current.x)
-    if (Math.abs(cross) > 1e-9) simplified.push(current)
+    const dx1 = current.x - previous.x
+    const dy1 = current.y - previous.y
+    const dx2 = next.x - current.x
+    const dy2 = next.y - current.y
+    const cross = dx1 * dy2 - dy1 * dx2
+    const dot = dx1 * dx2 + dy1 * dy2
+    if (Math.abs(cross) > 1e-9 || dot < -1e-9) simplified.push(current)
   }
   simplified.push(deduplicated.at(-1)!)
   return simplified
@@ -154,14 +157,50 @@ export const countSameLayerTraceCrossings = (traces: SimplifiedPcbTrace[]) => {
   const segments = traces.flatMap((trace) =>
     trace.route.slice(0, -1).flatMap((first, index) => {
       const second = trace.route[index + 1]!
-      if (
-        first.route_type !== "wire" ||
-        second.route_type !== "wire" ||
-        first.layer !== second.layer
-      ) {
-        return []
+      if (first.route_type === "wire" && second.route_type === "wire") {
+        if (first.layer !== second.layer) return []
+        return [
+          {
+            first: { x: first.x, y: first.y },
+            second: { x: second.x, y: second.y },
+            layer: first.layer,
+            connectionName: trace.connection_name,
+          },
+        ]
       }
-      return [{ first, second, connectionName: trace.connection_name }]
+      if (first.route_type === "wire" && second.route_type === "via") {
+        if (
+          second.from_layer !== first.layer &&
+          second.to_layer !== first.layer
+        ) {
+          return []
+        }
+        return [
+          {
+            first: { x: first.x, y: first.y },
+            second: { x: second.x, y: second.y },
+            layer: first.layer,
+            connectionName: trace.connection_name,
+          },
+        ]
+      }
+      if (first.route_type === "via" && second.route_type === "wire") {
+        if (
+          first.from_layer !== second.layer &&
+          first.to_layer !== second.layer
+        ) {
+          return []
+        }
+        return [
+          {
+            first: { x: first.x, y: first.y },
+            second: { x: second.x, y: second.y },
+            layer: second.layer,
+            connectionName: trace.connection_name,
+          },
+        ]
+      }
+      return []
     }),
   )
 
@@ -176,7 +215,7 @@ export const countSameLayerTraceCrossings = (traces: SimplifiedPcbTrace[]) => {
       const second = segments[secondIndex]!
       if (
         first.connectionName === second.connectionName ||
-        first.first.layer !== second.first.layer
+        first.layer !== second.layer
       ) {
         continue
       }
